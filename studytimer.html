@@ -1,0 +1,806 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Study Scheduler</title>
+<style>
+  /* ---- Notion-inspired palette & type ---- */
+  :root {
+    --bg: #ffffff;
+    --text: #37352f;
+    --muted: #9b9a97;
+    --faint: #e9e9e7;
+    --hover: #f1f1ef;
+    --block-bg: #f7f7f5;
+    --accent: #2383e2;
+    --accent-soft: #e7f0fb;
+    --green: #448361;
+    --red: #e03e3e;
+    --amber: #d9730d;
+    --amber-soft: #fbecdd;
+    --radius: 6px;
+    --shadow: 0 1px 2px rgba(15,15,15,.06), 0 2px 8px rgba(15,15,15,.04);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #191919; --text: #e9e9e7; --muted: #7f7f7c; --faint: #2f2f2f;
+      --hover: #252525; --block-bg: #202020; --accent-soft: #1c2b3a;
+      --amber-soft: #33281b;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue",
+      system-ui, sans-serif;
+    background: var(--bg); color: var(--text); line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    padding: 56px 20px 80px; display: flex; justify-content: center;
+  }
+  .page { width: 100%; max-width: 720px; }
+
+  .title { font-size: 2.1rem; font-weight: 700; letter-spacing: -0.01em;
+    display: flex; align-items: center; gap: 12px; margin: 0 0 4px; }
+  .title .emoji { font-size: 2rem; }
+  .subtitle { color: var(--muted); font-size: .95rem; margin: 0 0 28px; }
+
+  .section-label { font-size: .78rem; font-weight: 600; text-transform: uppercase;
+    letter-spacing: .06em; color: var(--muted); margin: 28px 0 8px;
+    display: flex; align-items: center; justify-content: space-between; }
+
+  .timer-card { border: 1px solid var(--faint); border-radius: 10px; padding: 26px 24px;
+    box-shadow: var(--shadow); margin-bottom: 8px; background: var(--bg);
+    transition: border-color .3s ease; }
+  .timer-card.break-mode { border-color: var(--amber); background: var(--amber-soft); }
+  .now-label { font-size: .8rem; color: var(--muted); text-transform: uppercase;
+    letter-spacing: .06em; margin-bottom: 2px; }
+  .now-subject { font-size: 1.35rem; font-weight: 600; margin-bottom: 14px; min-height: 1.4em; }
+  .clock { font-variant-numeric: tabular-nums; font-size: 4rem; font-weight: 700;
+    letter-spacing: -0.02em; line-height: 1; margin-bottom: 16px; }
+
+  .bar-track { height: 6px; background: var(--faint); border-radius: 999px; overflow: hidden; }
+  .bar-fill { height: 100%; width: 0%; background: var(--accent); border-radius: 999px;
+    transition: width .25s linear; }
+  .timer-card.break-mode .bar-fill { background: var(--amber); }
+  .meta-row { display: flex; justify-content: space-between; color: var(--muted);
+    font-size: .82rem; margin-top: 8px; }
+
+  .controls { display: flex; gap: 8px; flex-wrap: wrap; margin: 14px 0 0; }
+  button { font: inherit; font-size: .9rem; cursor: pointer; border-radius: var(--radius);
+    border: 1px solid var(--faint); background: var(--bg); color: var(--text);
+    padding: 7px 14px; display: inline-flex; align-items: center; gap: 6px;
+    transition: background .12s ease, border-color .12s ease, opacity .12s ease; }
+  button:hover { background: var(--hover); }
+  button:active { transform: translateY(1px); }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn-primary:hover { background: #1a75cf; }
+  .btn-ghost { border-color: transparent; color: var(--muted); padding: 4px 8px; font-size: .82rem; }
+
+  /* repeat control */
+  .repeat-row { display: flex; align-items: center; gap: 8px; margin-top: 12px;
+    color: var(--muted); font-size: .85rem; flex-wrap: wrap; }
+  .repeat-row select { font: inherit; font-size: .85rem; border-radius: var(--radius);
+    border: 1px solid var(--faint); background: var(--bg); color: var(--text); padding: 4px 8px; }
+
+  /* schedule */
+  .block-list { list-style: none; padding: 0; margin: 0; }
+  .block { display: flex; align-items: center; gap: 10px; padding: 9px 10px;
+    border-radius: var(--radius); border: 1px solid transparent; }
+  .block:hover { background: var(--hover); }
+  .block.active { background: var(--accent-soft); border-color: var(--accent); }
+  .block.break.active { background: var(--amber-soft); border-color: var(--amber); }
+  .block.done .block-subject { text-decoration: line-through; color: var(--muted); }
+  .drag-handle { cursor: grab; color: var(--muted); font-size: 1rem; opacity: 0;
+    transition: opacity .12s; user-select: none; }
+  .block:hover .drag-handle { opacity: 1; }
+  .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); flex-shrink: 0; }
+  .block.active .status-dot { background: var(--accent); }
+  .block.break.active .status-dot { background: var(--amber); }
+  .block.done .status-dot { background: var(--green); }
+  .block .kind-icon { font-size: .95rem; flex-shrink: 0; }
+  .block-subject { flex: 1; font-size: .98rem; outline: none; padding: 2px 0; }
+  .block-subject:focus { border-bottom: 1px solid var(--accent); }
+  .block.break .block-subject { color: var(--amber); }
+  .block-dur { color: var(--muted); font-size: .85rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .block-dur input { width: 46px; text-align: right; font: inherit; color: var(--text);
+    background: transparent; border: none; border-bottom: 1px solid var(--faint);
+    font-variant-numeric: tabular-nums; }
+  .block-dur input:focus { outline: none; border-bottom-color: var(--accent); }
+  .block-remove { opacity: 0; border: none; background: transparent; color: var(--muted);
+    cursor: pointer; font-size: 1.1rem; padding: 0 4px; }
+  .block:hover .block-remove { opacity: 1; }
+  .block-remove:hover { color: var(--red); background: transparent; }
+  .block.dragging { opacity: .4; }
+
+  .add-row { display: flex; gap: 8px; align-items: center; margin-top: 10px; padding: 9px 10px; }
+  .add-row input { font: inherit; border: none; background: transparent; color: var(--text); outline: none; }
+  .add-row input.subject { flex: 1; font-size: .98rem; }
+  .add-row input.subject::placeholder { color: var(--muted); }
+  .add-row input.minutes { width: 54px; text-align: right;
+    border-bottom: 1px solid var(--faint); font-variant-numeric: tabular-nums; }
+
+  .add-actions { display: flex; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
+
+  .total-row { color: var(--muted); font-size: .85rem; margin-top: 14px;
+    padding-top: 12px; border-top: 1px solid var(--faint);
+    display: flex; justify-content: space-between; }
+  .empty { color: var(--muted); font-size: .92rem; padding: 14px 10px; font-style: italic; }
+  .hint { color: var(--muted); font-size: .8rem; margin-top: 20px; line-height: 1.6; }
+  kbd { background: var(--block-bg); border: 1px solid var(--faint); border-radius: 4px;
+    padding: 1px 5px; font-size: .78rem; font-family: inherit; }
+
+  /* settings panel */
+  .settings { border: 1px solid var(--faint); border-radius: 10px; padding: 18px 20px;
+    margin-top: 8px; background: var(--bg); }
+  .settings.collapsed .settings-body { display: none; }
+  .settings-head { display: flex; justify-content: space-between; align-items: center;
+    cursor: pointer; user-select: none; }
+  .settings-head h3 { margin: 0; font-size: .95rem; font-weight: 600; }
+  .settings-body { margin-top: 16px; }
+  .setting { margin-bottom: 18px; }
+  .setting:last-child { margin-bottom: 0; }
+  .setting label { display: block; font-size: .85rem; font-weight: 600; margin-bottom: 6px; }
+  .setting .desc { color: var(--muted); font-size: .8rem; margin: 0 0 8px; }
+  .sound-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; }
+  .sound-option { display: flex; align-items: center; gap: 8px; padding: 8px 10px;
+    border: 1px solid var(--faint); border-radius: var(--radius); cursor: pointer; font-size: .88rem; }
+  .sound-option:hover { background: var(--hover); }
+  .sound-option.selected { border-color: var(--accent); background: var(--accent-soft); }
+  .sound-option .preview { margin-left: auto; font-size: .75rem; color: var(--accent); }
+  .row-inline { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  input[type="range"] { flex: 1; min-width: 120px; accent-color: var(--accent); }
+  .switch { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: .9rem; }
+  .switch input { width: 16px; height: 16px; accent-color: var(--accent); }
+  .status-note { font-size: .78rem; color: var(--muted); margin-top: 6px; }
+  .status-note.ok { color: var(--green); }
+  .status-note.warn { color: var(--amber); }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1 class="title"><span class="emoji">📚</span> Study Scheduler</h1>
+  <p class="subtitle">Plan study + break blocks, then run the timer straight through them.</p>
+
+  <!-- ===== TIMER ===== -->
+  <div class="timer-card" id="timerCard">
+    <div class="now-label" id="nowLabel">Ready</div>
+    <div class="now-subject" id="nowSubject">Add some blocks below to begin</div>
+    <div class="clock" id="clock">00:00</div>
+    <div class="bar-track"><div class="bar-fill" id="barFill"></div></div>
+    <div class="meta-row">
+      <span id="stepInfo"></span>
+      <span id="remainingInfo"></span>
+    </div>
+    <div class="controls">
+      <button class="btn-primary" id="startBtn">▶ Start</button>
+      <button id="pauseBtn" disabled>⏸ Pause</button>
+      <button id="skipBtn" disabled>⏭ Skip</button>
+      <button id="resetBtn" disabled>↺ Reset</button>
+    </div>
+    <div class="repeat-row">
+      <span>Repeat schedule:</span>
+      <select id="repeatSelect">
+        <option value="1">No repeat</option>
+        <option value="2">2× total</option>
+        <option value="3">3× total</option>
+        <option value="4">4× total</option>
+        <option value="0">Loop ∞</option>
+      </select>
+      <span id="loopInfo"></span>
+    </div>
+  </div>
+
+  <!-- ===== SCHEDULE ===== -->
+  <div class="section-label">
+    <span>Schedule</span>
+    <button class="btn-ghost" id="pomodoroBtn" title="Replace schedule with a Pomodoro template">✨ Pomodoro preset</button>
+  </div>
+  <ul class="block-list" id="blockList"></ul>
+
+  <div class="add-row">
+    <span class="drag-handle" style="opacity:.4;">＋</span>
+    <input class="subject" id="newSubject" type="text" placeholder="New block (e.g. Calculus — review derivatives)" />
+    <input class="minutes" id="newMinutes" type="number" min="1" max="600" placeholder="25" />
+    <span class="block-dur">min</span>
+  </div>
+  <div class="add-actions">
+    <button id="addStudyBtn" class="btn-primary">+ Study block</button>
+    <button id="addBreakBtn">☕ + Break block</button>
+  </div>
+
+  <div class="total-row">
+    <span id="totalBlocks">0 blocks</span>
+    <span id="totalTime">0 min total</span>
+  </div>
+
+  <!-- ===== SETTINGS ===== -->
+  <div class="section-label"><span>Settings</span></div>
+  <div class="settings collapsed" id="settingsPanel">
+    <div class="settings-head" id="settingsHead">
+      <h3>🔔 Sound &amp; notifications</h3>
+      <span class="btn-ghost" id="settingsToggle">Show</span>
+    </div>
+    <div class="settings-body">
+
+      <div class="setting">
+        <label>Alert sound</label>
+        <p class="desc">Plays when a block ends. Click a tile to pick it; the ▶ previews it.</p>
+        <div class="sound-grid" id="soundGrid"></div>
+      </div>
+
+      <div class="setting">
+        <label>Custom sound file (optional)</label>
+        <p class="desc">Use your own audio instead of the built-in tones.</p>
+        <div class="row-inline">
+          <input type="file" id="customSound" accept="audio/*" />
+          <button id="previewCustom" disabled>▶ Preview</button>
+          <button id="clearCustom" class="btn-ghost" disabled>Clear</button>
+        </div>
+      </div>
+
+      <div class="setting">
+        <label>Volume</label>
+        <div class="row-inline">
+          <span>🔈</span>
+          <input type="range" id="volume" min="0" max="100" value="70" />
+          <span id="volumeVal">70%</span>
+        </div>
+        <label class="switch" style="margin-top:10px;">
+          <input type="checkbox" id="soundOn" checked /> Sound on
+        </label>
+      </div>
+
+      <div class="setting">
+        <label>Desktop notifications</label>
+        <p class="desc">Get an OS pop-up when a block ends or the session finishes — even if this tab is in the background.</p>
+        <label class="switch"><input type="checkbox" id="notifyOn" /> Enable notifications</label>
+        <div class="status-note" id="notifyStatus"></div>
+      </div>
+
+      <div class="setting">
+        <label class="switch"><input type="checkbox" id="titleCountdown" checked /> Show countdown in browser tab title</label>
+      </div>
+
+    </div>
+  </div>
+
+  <p class="hint">
+    Press <kbd>Enter</kbd> in the subject box to add a study block. Click a subject or its
+    minutes to edit. Drag the <strong>⋮⋮</strong> handle to reorder. Your schedule and
+    settings are saved in your browser automatically.
+  </p>
+</div>
+
+<script>
+/* ============================================================
+   Study Scheduler — single-file widget
+   blocks  = [{ id, subject, minutes, type: 'study'|'break' }]
+   settings = { sound, soundOn, volume, notify, titleCountdown, repeat }
+   ============================================================ */
+
+const STORAGE_KEY = 'study-scheduler-v2';
+
+let blocks = [];
+let nextId = 1;
+
+const settings = {
+  sound: 'chime',
+  soundOn: true,
+  volume: 0.7,
+  notify: false,
+  titleCountdown: true,
+  repeat: 1,          // 1 = no repeat, N = N passes total, 0 = infinite
+};
+
+let customSoundUrl = null;   // object URL for an uploaded sound (not persisted)
+
+// timer state
+const timer = {
+  running: false, paused: false,
+  current: -1, remaining: 0, intervalId: null,
+  pass: 1,            // which repeat pass we're on (1-based)
+};
+
+const $ = (id) => document.getElementById(id);
+const els = {
+  timerCard: $('timerCard'),
+  nowLabel: $('nowLabel'), nowSubject: $('nowSubject'), clock: $('clock'),
+  barFill: $('barFill'), stepInfo: $('stepInfo'), remainingInfo: $('remainingInfo'),
+  startBtn: $('startBtn'), pauseBtn: $('pauseBtn'), skipBtn: $('skipBtn'), resetBtn: $('resetBtn'),
+  repeatSelect: $('repeatSelect'), loopInfo: $('loopInfo'),
+  pomodoroBtn: $('pomodoroBtn'),
+  blockList: $('blockList'),
+  newSubject: $('newSubject'), newMinutes: $('newMinutes'),
+  addStudyBtn: $('addStudyBtn'), addBreakBtn: $('addBreakBtn'),
+  totalBlocks: $('totalBlocks'), totalTime: $('totalTime'),
+  // settings
+  settingsPanel: $('settingsPanel'), settingsHead: $('settingsHead'), settingsToggle: $('settingsToggle'),
+  soundGrid: $('soundGrid'),
+  customSound: $('customSound'), previewCustom: $('previewCustom'), clearCustom: $('clearCustom'),
+  volume: $('volume'), volumeVal: $('volumeVal'), soundOn: $('soundOn'),
+  notifyOn: $('notifyOn'), notifyStatus: $('notifyStatus'), titleCountdown: $('titleCountdown'),
+};
+
+/* ---------- persistence ---------- */
+function save() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({ blocks, nextId, settings }));
+}
+function load() {
+  try {
+    const data = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    if (!data) return;
+    if (Array.isArray(data.blocks)) {
+      // migrate: older blocks had no type
+      blocks = data.blocks.map(b => ({ type: 'study', ...b }));
+      nextId = data.nextId || (Math.max(0, ...blocks.map(b => b.id)) + 1);
+    }
+    if (data.settings) Object.assign(settings, data.settings);
+  } catch (_) { /* ignore corrupt storage */ }
+}
+
+/* ---------- formatting ---------- */
+function fmt(totalSeconds) {
+  const s = Math.max(0, Math.round(totalSeconds));
+  return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+}
+
+/* ============================================================
+   SCHEDULE
+   ============================================================ */
+function renderBlocks() {
+  els.blockList.innerHTML = '';
+  if (blocks.length === 0) {
+    els.blockList.innerHTML = '<li class="empty">No blocks yet. Add a study block (or a break) below. ✍️</li>';
+  }
+  blocks.forEach((b, i) => {
+    const li = document.createElement('li');
+    li.className = 'block' + (b.type === 'break' ? ' break' : '');
+    li.draggable = true;
+    li.dataset.index = i;
+    if (timer.current === i && timer.running) li.classList.add('active');
+    if (timer.running && i < timer.current) li.classList.add('done');
+
+    const handle = document.createElement('span');
+    handle.className = 'drag-handle'; handle.textContent = '⋮⋮';
+
+    const dot = document.createElement('span'); dot.className = 'status-dot';
+
+    const icon = document.createElement('span');
+    icon.className = 'kind-icon'; icon.textContent = b.type === 'break' ? '☕' : '📖';
+
+    const subject = document.createElement('div');
+    subject.className = 'block-subject';
+    subject.contentEditable = 'true'; subject.spellcheck = false;
+    subject.textContent = b.subject;
+    subject.addEventListener('blur', () => {
+      b.subject = subject.textContent.trim() || (b.type === 'break' ? 'Break' : 'Untitled');
+      subject.textContent = b.subject; save();
+      if (timer.current === i) els.nowSubject.textContent = b.subject;
+    });
+    subject.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); subject.blur(); } });
+
+    const durWrap = document.createElement('span');
+    durWrap.className = 'block-dur';
+    const minInput = document.createElement('input');
+    minInput.type = 'number'; minInput.min = '1'; minInput.max = '600'; minInput.value = b.minutes;
+    minInput.addEventListener('change', () => {
+      const v = Math.max(1, Math.min(600, parseInt(minInput.value, 10) || 1));
+      b.minutes = v; minInput.value = v; save(); renderTotals();
+    });
+    durWrap.append(minInput, document.createTextNode(' min'));
+
+    const remove = document.createElement('button');
+    remove.className = 'block-remove'; remove.textContent = '×'; remove.title = 'Remove block';
+    remove.addEventListener('click', () => { blocks.splice(i, 1); save(); renderBlocks(); });
+
+    li.append(handle, dot, icon, subject, durWrap, remove);
+    attachDragHandlers(li);
+    els.blockList.appendChild(li);
+  });
+  renderTotals();
+}
+
+function renderTotals() {
+  const totalMin = blocks.reduce((s, b) => s + b.minutes, 0);
+  const studyMin = blocks.filter(b => b.type !== 'break').reduce((s, b) => s + b.minutes, 0);
+  els.totalBlocks.textContent = blocks.length + (blocks.length === 1 ? ' block' : ' blocks');
+  const passes = settings.repeat === 0 ? '∞' : settings.repeat;
+  els.totalTime.textContent = `${studyMin} min study · ${totalMin} min/pass × ${passes}`;
+  els.loopInfo.textContent = settings.repeat === 0
+    ? 'runs until you stop'
+    : (settings.repeat > 1 ? `${settings.repeat} passes` : '');
+}
+
+/* ---------- drag to reorder ---------- */
+let dragFrom = null;
+function attachDragHandlers(li) {
+  li.addEventListener('dragstart', () => {
+    if (timer.running) return;
+    dragFrom = Number(li.dataset.index); li.classList.add('dragging');
+  });
+  li.addEventListener('dragend', () => li.classList.remove('dragging'));
+  li.addEventListener('dragover', (e) => e.preventDefault());
+  li.addEventListener('drop', (e) => {
+    e.preventDefault();
+    if (dragFrom === null || timer.running) return;
+    const to = Number(li.dataset.index);
+    if (dragFrom === to) return;
+    const [moved] = blocks.splice(dragFrom, 1);
+    blocks.splice(to, 0, moved);
+    dragFrom = null; save(); renderBlocks();
+  });
+}
+
+/* ---------- adding blocks ---------- */
+function addBlock(type) {
+  const subject = els.newSubject.value.trim() || (type === 'break' ? 'Break' : '');
+  const fallbackMin = type === 'break' ? 5 : 25;
+  const minutes = Math.max(1, Math.min(600, parseInt(els.newMinutes.value, 10) || fallbackMin));
+  if (type === 'study' && !subject) { els.newSubject.focus(); return; }
+  blocks.push({ id: nextId++, subject, minutes, type });
+  els.newSubject.value = ''; els.newMinutes.value = '';
+  save(); renderBlocks(); els.newSubject.focus();
+}
+els.addStudyBtn.addEventListener('click', () => addBlock('study'));
+els.addBreakBtn.addEventListener('click', () => addBlock('break'));
+els.newSubject.addEventListener('keydown', (e) => { if (e.key === 'Enter') addBlock('study'); });
+els.newMinutes.addEventListener('keydown', (e) => { if (e.key === 'Enter') addBlock('study'); });
+
+/* ---------- Pomodoro preset ---------- */
+els.pomodoroBtn.addEventListener('click', () => {
+  if (timer.running) return;
+  if (blocks.length && !confirm('Replace the current schedule with a Pomodoro template (4× 25min study + breaks)?')) return;
+  blocks = [];
+  for (let i = 1; i <= 4; i++) {
+    blocks.push({ id: nextId++, subject: `Focus session ${i}`, minutes: 25, type: 'study' });
+    // long break after the 4th, short breaks otherwise
+    blocks.push({ id: nextId++, subject: i === 4 ? 'Long break' : 'Short break',
+      minutes: i === 4 ? 15 : 5, type: 'break' });
+  }
+  settings.repeat = 1;
+  els.repeatSelect.value = '1';
+  save(); renderBlocks();
+});
+
+/* ============================================================
+   TIMER ENGINE
+   ============================================================ */
+function startTimer() {
+  if (blocks.length === 0) return;
+  if (timer.paused) { resumeTimer(); return; }
+  timer.running = true; timer.paused = false; timer.pass = 1;
+  beginBlock(0);
+  tickLoop();
+  updateControls();
+  renderBlocks();
+}
+
+function beginBlock(index) {
+  timer.current = index;
+  timer.remaining = blocks[index].minutes * 60;
+  const b = blocks[index];
+  const isBreak = b.type === 'break';
+  els.nowLabel.textContent = isBreak ? 'On a break' : 'Now studying';
+  els.nowSubject.textContent = b.subject;
+  els.timerCard.classList.toggle('break-mode', isBreak);
+  renderClock();
+  renderBlocks();
+}
+
+function tickLoop() {
+  clearInterval(timer.intervalId);
+  let last = Date.now();
+  timer.intervalId = setInterval(() => {
+    if (timer.paused) { last = Date.now(); return; }
+    const now = Date.now();
+    timer.remaining -= (now - last) / 1000;
+    last = now;
+    if (timer.remaining <= 0) {
+      onBlockEnd();
+    } else {
+      renderClock();
+    }
+  }, 200);
+}
+
+function onBlockEnd() {
+  const finished = blocks[timer.current];
+  const next = timer.current + 1;
+  const moreInPass = next < blocks.length;
+  const morePasses = settings.repeat === 0 || timer.pass < settings.repeat;
+
+  if (!moreInPass && !morePasses) {
+    alertFor('done', finished);
+    finishAll();
+    return;
+  }
+  // announce what's coming next
+  const upcoming = moreInPass ? blocks[next] : blocks[0];
+  alertFor(upcoming.type === 'break' ? 'break' : 'study', upcoming);
+
+  if (moreInPass) {
+    beginBlock(next);
+  } else {
+    timer.pass++;
+    beginBlock(0);
+  }
+}
+
+function finishAll() {
+  clearInterval(timer.intervalId);
+  timer.running = false; timer.paused = false;
+  timer.current = blocks.length;
+  els.nowLabel.textContent = 'Done';
+  els.nowSubject.textContent = '🎉 All study blocks complete!';
+  els.clock.textContent = '00:00';
+  els.barFill.style.width = '100%';
+  els.stepInfo.textContent = ''; els.remainingInfo.textContent = '';
+  els.timerCard.classList.remove('break-mode');
+  setTitle(null);
+  updateControls();
+  renderBlocks();
+}
+
+function renderClock() {
+  els.clock.textContent = fmt(timer.remaining);
+  const total = blocks[timer.current].minutes * 60;
+  const pct = total > 0 ? (1 - timer.remaining / total) * 100 : 0;
+  els.barFill.style.width = Math.max(0, Math.min(100, pct)) + '%';
+  const passLabel = settings.repeat === 1 ? '' :
+    ` · pass ${timer.pass}${settings.repeat === 0 ? '' : '/' + settings.repeat}`;
+  els.stepInfo.textContent = `Block ${timer.current + 1} of ${blocks.length}${passLabel}`;
+  let restSec = timer.remaining;
+  for (let i = timer.current + 1; i < blocks.length; i++) restSec += blocks[i].minutes * 60;
+  els.remainingInfo.textContent = fmt(restSec) + ' left this pass';
+  if (settings.titleCountdown) {
+    const icon = blocks[timer.current].type === 'break' ? '☕' : '📖';
+    setTitle(`${fmt(timer.remaining)} ${icon} ${blocks[timer.current].subject}`);
+  }
+}
+
+/* ---------- controls ---------- */
+els.startBtn.addEventListener('click', startTimer);
+els.pauseBtn.addEventListener('click', () => (timer.paused ? resumeTimer() : pauseTimer()));
+els.skipBtn.addEventListener('click', () => { if (timer.running) { timer.remaining = 0; onBlockEnd(); } });
+els.resetBtn.addEventListener('click', resetTimer);
+els.repeatSelect.addEventListener('change', () => {
+  settings.repeat = parseInt(els.repeatSelect.value, 10);
+  save(); renderTotals();
+});
+
+function pauseTimer() { timer.paused = true; els.nowLabel.textContent = 'Paused'; updateControls(); }
+function resumeTimer() {
+  timer.paused = false;
+  els.nowLabel.textContent = blocks[timer.current]?.type === 'break' ? 'On a break' : 'Now studying';
+  updateControls();
+}
+function resetTimer() {
+  clearInterval(timer.intervalId);
+  timer.running = false; timer.paused = false; timer.current = -1; timer.remaining = 0; timer.pass = 1;
+  els.nowLabel.textContent = 'Ready';
+  els.nowSubject.textContent = blocks.length ? 'Press Start to begin' : 'Add some blocks below to begin';
+  els.clock.textContent = '00:00';
+  els.barFill.style.width = '0%';
+  els.stepInfo.textContent = ''; els.remainingInfo.textContent = '';
+  els.timerCard.classList.remove('break-mode');
+  setTitle(null);
+  updateControls(); renderBlocks();
+}
+
+function updateControls() {
+  const hasBlocks = blocks.length > 0;
+  els.startBtn.disabled = !hasBlocks || (timer.running && !timer.paused);
+  els.startBtn.textContent = timer.paused ? '▶ Resume' : '▶ Start';
+  els.pauseBtn.disabled = !timer.running;
+  els.pauseBtn.textContent = timer.paused ? '▶ Resume' : '⏸ Pause';
+  els.skipBtn.disabled = !timer.running;
+  els.resetBtn.disabled = !timer.running && timer.current === -1;
+  els.repeatSelect.disabled = timer.running;
+  els.pomodoroBtn.disabled = timer.running;
+}
+
+/* ============================================================
+   ALERTS: sound + notification together
+   ============================================================ */
+function alertFor(kind, block) {
+  playSound(kind);
+  if (kind === 'done') {
+    notify('Session complete 🎉', 'All your study blocks are finished. Nice work!');
+  } else if (kind === 'break') {
+    notify('Break time ☕', `${block.subject} · ${block.minutes} min`);
+  } else {
+    notify('Back to studying 📖', `${block.subject} · ${block.minutes} min`);
+  }
+}
+
+/* ============================================================
+   SOUND
+   ============================================================ */
+let audioCtx = null;
+function getCtx() {
+  if (!audioCtx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    audioCtx = new AC();
+  }
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  return audioCtx;
+}
+
+// Each sound is a sequence of { freq, start, dur, type }
+const SOUNDS = {
+  chime:    { label: 'Chime',    notes: [ [660,0,.35], [880,.18,.35] ], type: 'sine' },
+  bell:     { label: 'Bell',     notes: [ [880,0,.8] ], type: 'triangle' },
+  marimba:  { label: 'Marimba',  notes: [ [523,0,.2], [659,.12,.2], [784,.24,.3] ], type: 'sine' },
+  ding:     { label: 'Ding',     notes: [ [1047,0,.5] ], type: 'sine' },
+  arcade:   { label: 'Arcade',   notes: [ [440,0,.1], [660,.1,.1], [880,.2,.2] ], type: 'square' },
+  deep:     { label: 'Deep gong',notes: [ [196,0,1.1], [294,.02,1.0] ], type: 'sine' },
+};
+
+function playTone(soundKey) {
+  const def = SOUNDS[soundKey] || SOUNDS.chime;
+  const ctx = getCtx();
+  const vol = settings.volume;
+  def.notes.forEach(([freq, start, dur]) => {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = def.type;
+    osc.frequency.value = freq;
+    osc.connect(gain); gain.connect(ctx.destination);
+    const t = ctx.currentTime + start;
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(Math.max(0.0001, 0.4 * vol), t + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    osc.start(t); osc.stop(t + dur + 0.05);
+  });
+}
+
+function playCustom() {
+  if (!customSoundUrl) return;
+  const a = new Audio(customSoundUrl);
+  a.volume = settings.volume;
+  a.play().catch(() => {});
+}
+
+// kind is 'study' | 'break' | 'done' — reserved for future per-kind sounds;
+// for now all use the chosen sound.
+function playSound(kind) {
+  if (!settings.soundOn) return;
+  if (settings.sound === 'custom' && customSoundUrl) { playCustom(); return; }
+  playTone(settings.sound === 'custom' ? 'chime' : settings.sound);
+}
+
+/* ---------- sound picker UI ---------- */
+function renderSoundGrid() {
+  els.soundGrid.innerHTML = '';
+  for (const key of Object.keys(SOUNDS)) {
+    const opt = document.createElement('div');
+    opt.className = 'sound-option' + (settings.sound === key ? ' selected' : '');
+    const name = document.createElement('span');
+    name.textContent = SOUNDS[key].label;
+    const prev = document.createElement('span');
+    prev.className = 'preview'; prev.textContent = '▶';
+    prev.title = 'Preview';
+    prev.addEventListener('click', (e) => { e.stopPropagation(); playTone(key); });
+    opt.append(name, prev);
+    opt.addEventListener('click', () => {
+      settings.sound = key; save(); renderSoundGrid();
+    });
+    els.soundGrid.appendChild(opt);
+  }
+  // show "custom" as selected state on the file row instead of a tile
+}
+
+/* ---------- custom sound file ---------- */
+els.customSound.addEventListener('change', (e) => {
+  const f = e.target.files && e.target.files[0];
+  if (!f) return;
+  if (customSoundUrl) URL.revokeObjectURL(customSoundUrl);
+  customSoundUrl = URL.createObjectURL(f);
+  settings.sound = 'custom';
+  els.previewCustom.disabled = false;
+  els.clearCustom.disabled = false;
+  save(); renderSoundGrid();
+});
+els.previewCustom.addEventListener('click', playCustom);
+els.clearCustom.addEventListener('click', () => {
+  if (customSoundUrl) URL.revokeObjectURL(customSoundUrl);
+  customSoundUrl = null;
+  els.customSound.value = '';
+  els.previewCustom.disabled = true;
+  els.clearCustom.disabled = true;
+  if (settings.sound === 'custom') settings.sound = 'chime';
+  save(); renderSoundGrid();
+});
+
+/* ---------- volume + sound on ---------- */
+els.volume.addEventListener('input', () => {
+  settings.volume = Number(els.volume.value) / 100;
+  els.volumeVal.textContent = els.volume.value + '%';
+  save();
+});
+els.soundOn.addEventListener('change', () => { settings.soundOn = els.soundOn.checked; save(); });
+
+/* ============================================================
+   NOTIFICATIONS
+   ============================================================ */
+function updateNotifyStatus() {
+  const el = els.notifyStatus;
+  if (!('Notification' in window)) {
+    el.textContent = 'This browser does not support notifications.';
+    el.className = 'status-note warn';
+    els.notifyOn.disabled = true; return;
+  }
+  const perm = Notification.permission;
+  if (settings.notify && perm === 'granted') {
+    el.textContent = '✓ Notifications enabled.'; el.className = 'status-note ok';
+  } else if (perm === 'denied') {
+    el.textContent = 'Blocked by the browser. Allow notifications for this page in site settings.';
+    el.className = 'status-note warn';
+  } else {
+    el.textContent = 'Off. Toggle on to get a permission prompt.'; el.className = 'status-note';
+  }
+}
+
+els.notifyOn.addEventListener('change', async () => {
+  if (!('Notification' in window)) return;
+  if (els.notifyOn.checked) {
+    let perm = Notification.permission;
+    if (perm === 'default') perm = await Notification.requestPermission();
+    if (perm === 'granted') {
+      settings.notify = true;
+      notify('Notifications on 🔔', 'You will be alerted when blocks end.');
+    } else {
+      settings.notify = false; els.notifyOn.checked = false;
+    }
+  } else {
+    settings.notify = false;
+  }
+  save(); updateNotifyStatus();
+});
+
+function notify(title, body) {
+  if (!settings.notify || !('Notification' in window) || Notification.permission !== 'granted') return;
+  try { new Notification(title, { body, icon: '', silent: !settings.soundOn }); }
+  catch (_) { /* ignore */ }
+}
+
+/* ---------- tab title countdown ---------- */
+const BASE_TITLE = 'Study Scheduler';
+function setTitle(text) { document.title = text ? text : BASE_TITLE; }
+els.titleCountdown.addEventListener('change', () => {
+  settings.titleCountdown = els.titleCountdown.checked;
+  if (!settings.titleCountdown) setTitle(null);
+  save();
+});
+
+/* ---------- settings collapse ---------- */
+function toggleSettings() {
+  const collapsed = els.settingsPanel.classList.toggle('collapsed');
+  els.settingsToggle.textContent = collapsed ? 'Show' : 'Hide';
+}
+els.settingsHead.addEventListener('click', toggleSettings);
+
+/* ============================================================
+   INIT — reflect loaded settings into the UI
+   ============================================================ */
+function applySettingsToUI() {
+  els.volume.value = Math.round(settings.volume * 100);
+  els.volumeVal.textContent = els.volume.value + '%';
+  els.soundOn.checked = settings.soundOn;
+  els.titleCountdown.checked = settings.titleCountdown;
+  els.repeatSelect.value = String(settings.repeat);
+  els.notifyOn.checked = settings.notify && ('Notification' in window) && Notification.permission === 'granted';
+  settings.notify = els.notifyOn.checked;   // don't claim enabled if perm was revoked
+  renderSoundGrid();
+  updateNotifyStatus();
+}
+
+load();
+applySettingsToUI();
+renderBlocks();
+resetTimer();
+</script>
+</body>
+</html>
